@@ -9,6 +9,8 @@
 #   kind        news (quiet after 4 days) | blog (quiet after 21 days)
 #   lang        en | ar
 #   never_miss  optional; true skips the importance/relevance filter
+#   max_quiet_hours  optional; overrides the quiet limit for this source (hours),
+#               e.g. 1440 for a feed that posts about once a month
 
 defaults:
   window_hours: 48

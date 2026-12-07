@@ -18,3 +18,17 @@ Work in progress. Today the engine contains:
 1. Create a private repo with your own `sources.yaml` (start from `examples/sources.example.yaml`).
 2. Add a file `engine-version` containing the tag to use, e.g. `v1.0`.
 3. Copy the templates from `examples/workflows/` into `.github/workflows/`.
+
+`engine-version` must be a version tag such as `v1.2` (the workflow template rejects anything else).
+
+## Feed check behaviour
+
+`scripts/check_feeds.py` reports broken and quiet sources but does not fail because of them. It exits non-zero only if it cannot run, or if a segment (topic) has no source that returned items. A source can set `max_quiet_hours` to override its default quiet limit.
+
+## Tests
+
+`pip install -r requirements-dev.txt && python -m pytest`
+
+## License
+
+MIT, see `LICENSE`.
