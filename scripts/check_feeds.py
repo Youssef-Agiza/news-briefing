@@ -6,7 +6,11 @@ the newest post is older than 4 days (news) or 21 days (blog). No median-gap log
 Usage: python scripts/check_feeds.py --sources sources.yaml [--candidates candidates.yaml] [--report report.json]
 
 Checks the approved sources file and, optionally, a file of candidate sources.
-Exit code 1 if any approved source fails parsing or freshness on all of its URLs.
+Source health never fails the run (D50): broken and quiet sources are reported, and the exit code
+is 0 as long as the check could run and every segment (topic) has at least one source that returned
+items. Exit code 1 otherwise (e.g. a segment where no source returned items). Bad input (missing
+file, invalid YAML) raises an error and also exits non-zero.
+A source may set `max_quiet_hours` to override the default quiet limit for its kind.
 Writes a Markdown summary to stdout and to $GITHUB_STEP_SUMMARY when set.
 """
 
@@ -52,6 +56,22 @@ def stage1_line(source_id: str, when: datetime | None, title: str, snippet: str,
     return f"[{source_id}-00] {source_id} | {stamp} | {title} | {cut}"
 
 
+def quiet_limit(src: dict) -> timedelta:
+    """Quiet limit for a source: its own `max_quiet_hours` if set, else the default for its kind (D35)."""
+    override = src.get("max_quiet_hours")
+    if override is None:
+        return QUIET_AFTER[src["kind"]]
+    if isinstance(override, bool) or not isinstance(override, (int, float)) or override <= 0:
+        raise ValueError(f"source {src.get('id')!r}: max_quiet_hours must be a positive number, got {override!r}")
+    return timedelta(hours=override)
+
+
+def unhealthy_segments(rows: list[dict]) -> list[str]:
+    """Segments (topics) where no source returned items (D50). Quiet sources still count: they returned items."""
+    segments = {s["topic"] for s in rows}
+    return sorted(t for t in segments if not any(r["topic"] == t and any(x["ok"] for x in r["tried"]) for r in rows))
+
+
 def check_url(url: str, src: dict, defaults: dict, now: datetime) -> dict:
     res: dict = {"url": url, "ok": False}
     try:
@@ -68,7 +88,8 @@ def check_url(url: str, src: dict, defaults: dict, now: datetime) -> dict:
     entries = feed.entries
     res["entries"] = len(entries)
     if not entries:
-        res["error"] = f"no entries (parser: {type(feed.get('bozo_exception', '')).__name__ or 'ok'})"
+        exc = feed.get("bozo_exception")
+        res["error"] = f"no entries (parser: {type(exc).__name__ if exc else 'ok'})"
         return res
     res["parse_warning"] = bool(feed.get("bozo"))
 
@@ -79,7 +100,7 @@ def check_url(url: str, src: dict, defaults: dict, now: datetime) -> dict:
     res["newest"] = newest.isoformat() if newest else None
     res["newest_age_h"] = round((now - newest).total_seconds() / 3600, 1) if newest else None
 
-    limit = QUIET_AFTER[src["kind"]]
+    limit = quiet_limit(src)
     res["quiet_after_h"] = round(limit.total_seconds() / 3600)
     res["fresh"] = bool(newest and now - newest <= limit)  # not quiet under D35
 
@@ -188,9 +209,12 @@ def main() -> int:
         json.dumps({"checked_at": now.isoformat(), "approved": approved, "candidates": candidates}, indent=1, ensure_ascii=False),
         encoding="utf-8",
     )
-    failed = [s["id"] for s in approved if not s["chosen"]]
-    if failed:
-        print(f"\nFAILED approved sources: {', '.join(failed)}", file=sys.stderr)
+    flagged = [s["id"] for s in approved if not s["chosen"]]
+    if flagged:  # reported only (D50): never fails the run
+        print(f"\nBroken or quiet sources (reported, not failing): {', '.join(flagged)}", file=sys.stderr)
+    empty = unhealthy_segments(approved)
+    if empty:
+        print(f"\nFAILED: no source returned items in segment(s): {', '.join(empty)}", file=sys.stderr)
         return 1
     return 0
 

@@ -20,7 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: pin
-        run: echo "ref=$(tr -d '[:space:]' < engine-version)" >> "$GITHUB_OUTPUT"
+        run: |
+          ref="$(tr -d '[:space:]' < engine-version)"
+          # Must be a version tag like v1.2 or v1.2.3 (never a branch name or other ref).
+          if ! printf '%s' "$ref" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            echo "::error::engine-version must be a tag like v1.2, got: '$ref'"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           repository: Youssef-Agiza/news-briefing
